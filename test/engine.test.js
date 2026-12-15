@@ -7,7 +7,7 @@ import {
   matrixDeterminant, calculateStatistics, sumExpression, calculateSequence
 } from "../src/engine.js";
 import {
-  evaluateCalculatorExpression, calculateComplex, formatComplex,
+  evaluateCalculatorExpression, makeFractionTemplate, calculateComplex, formatComplex,
   parseMatrix, calculateMatrix, solvePolynomial, estimateLimit
 } from "../src/calculator.js";
 
@@ -17,6 +17,8 @@ test("parses precedence, unary signs, implicit multiplication and factorials", (
   assert.equal(evaluateExpression("2^3^2"), 512);
   assert.equal(evaluateExpression("2pi"), 2 * Math.PI);
   assert.equal(evaluateExpression("(2 + 3)!"), 120);
+  assert.equal(evaluateExpression("(1 + 2)/(3 + 4)"), 3 / 7);
+  assert.ok(Math.abs(evaluateExpression("1/2 + 1/3") - 5 / 6) < 1e-14);
 });
 
 test("evaluates scientific operations with explicit angle modes", () => {
@@ -100,6 +102,14 @@ test("the application's calculator evaluation path honors degree and radian mode
   const assigned = evaluateCalculatorExpression("x = 4", { angleMode: "DEG" });
   assert.equal(assigned.variables.x, 4);
   assert.equal(evaluateCalculatorExpression("x^2 + Ans", { variables: assigned.variables, answer: 2 }).value, 18);
+});
+
+test("fraction keypad templates place the cursor in the numerator or denominator", () => {
+  assert.deepEqual(makeFractionTemplate(), { text: "()/()", cursorOffset: 1 });
+  const selected = makeFractionTemplate("1 + 2");
+  assert.equal(selected.text, "(1 + 2)/()");
+  assert.equal(selected.text[selected.cursorOffset - 1], "(");
+  assert.equal(selected.text[selected.cursorOffset], ")");
 });
 
 test("calculates complex arithmetic, principal functions, and explicit errors", () => {

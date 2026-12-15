@@ -5,7 +5,7 @@ import {
   calculateStatistics, sumExpression, calculateSequence
 } from "./engine.js";
 import {
-  evaluateCalculatorExpression, formatComplex, calculateComplex,
+  evaluateCalculatorExpression, makeFractionTemplate, formatComplex, calculateComplex,
   parseMatrix, calculateMatrix, solvePolynomial, estimateLimit
 } from "./calculator.js";
 
@@ -140,6 +140,18 @@ function handleInsert(value) {
     input.focus(); input.setSelectionRange(input.value.length, input.value.length);
     return;
   }
+  if (value === "fraction") {
+    const start = input.selectionStart ?? input.value.length;
+    const end = input.selectionEnd ?? start;
+    const selected = input.value.slice(start, end);
+    const { text, cursorOffset } = makeFractionTemplate(selected);
+    input.setRangeText(text, start, end, "end");
+    const cursor = start + cursorOffset;
+    input.setSelectionRange(cursor, cursor);
+    input.focus();
+    clearError();
+    return;
+  }
   const marker = value.indexOf("|");
   if (marker >= 0) {
     const position = (input.selectionStart ?? input.value.length) + marker;
@@ -188,6 +200,11 @@ $("#scientific-toggle").addEventListener("click", () => {
 input.addEventListener("keydown", event => {
   if (event.key === "Enter") { event.preventDefault(); calculate(); }
   else if (event.key === "Escape") { input.value = ""; resultOutput.textContent = "0"; clearError(); }
+  else if (event.key === "ArrowRight" && input.selectionStart === input.selectionEnd
+    && input.value.slice(input.selectionStart, input.selectionStart + 3) === ")/(") {
+    event.preventDefault();
+    input.setSelectionRange(input.selectionStart + 3, input.selectionStart + 3);
+  }
 });
 $("#copy-result").addEventListener("click", () => copyText(displayNumber(currentResult)));
 $("#angle-toggle").addEventListener("click", () => {

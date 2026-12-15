@@ -20,6 +20,8 @@ Use `+`, `-`, `*`, `/`, `^`, parentheses, implicit multiplication (`2x`, `3pi`),
 postfix factorial (`5!`) and percent (`25%`). Constants include `pi`, `e`, and
 `phi`; `Ans` reuses the previous result. Assign variables with an expression
 such as `x = 3`, then use them in later expressions.
+The calculator's `a/b` key inserts a fraction template; after entering the
+numerator, press the right arrow to move the cursor into the denominator.
 
 Available functions include `sin`, `cos`, `tan`, their inverse and hyperbolic
 forms, `sqrt`, `cbrt`, `root(value, index)`, `abs`, `exp`, `ln`, `log(value[, base])`,
