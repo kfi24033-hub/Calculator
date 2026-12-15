@@ -12,6 +12,12 @@ export function evaluateCalculatorExpression(source, context = {}) {
   return { value, variables, assigned: name ?? null };
 }
 
+export function makeFractionTemplate(selectedText = "") {
+  const selected = String(selectedText);
+  const text = selected ? `(${selected})/()` : "()/()";
+  return { text, cursorOffset: selected ? text.length - 1 : 1 };
+}
+
 export function formatComplex(value, precision = 10) {
   if (!Number.isFinite(value.real) || !Number.isFinite(value.imaginary)) {
     throw new MathExpressionError("Complex result is outside the supported numeric range.");
