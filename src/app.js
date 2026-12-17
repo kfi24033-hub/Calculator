@@ -2,11 +2,17 @@ import {
   MathExpressionError, evaluateExpression, parseExpression, formatExpression,
   differentiateExpression, integrateExpression, definiteIntegral, derivativeAt,
   findRoots, findStationaryPoints, solveQuadratic, solveLinearSystem2x2,
+  makeFunctionTable, generateRecurrence,
   calculateStatistics, sumExpression, calculateSequence
 } from "./engine.js";
 import {
   evaluateCalculatorExpression, makeFractionTemplate, formatComplex, calculateComplex,
-  parseMatrix, calculateMatrix, solvePolynomial, estimateLimit
+  parseMatrix, calculateMatrix, solvePolynomial, estimateLimit,
+  convertBaseInteger, calculateBaseInteger, calculateVector,
+  calculateFinancial, calculateAmortization, binomialProbability, solveLinearSystem, signedCoefficient, analyzeConic,
+  evaluateSpreadsheet, runBasicProgram, cashFlowNpv, cashFlowIrr,
+  convertInterestRate, calculateCostMargin, daysBetweenDates, calculateDepreciation,
+  calculateRegression, normalProbability, poissonProbability, listUnits, convertUnit
 } from "./calculator.js";
 
 const $ = selector => document.querySelector(selector);
@@ -316,6 +322,17 @@ $("#solve-quadratic").addEventListener("click", () => {
     setToolOutput("#quadratic-output", result.type === "complex" ? "Complex roots" : "Roots", text);
   } catch (error) { setToolError("#quadratic-output", error.message); }
 });
+$("#analyze-conic").addEventListener("click", () => {
+  try {
+    const result = analyzeConic(...["conic-a", "conic-b", "conic-c", "conic-d", "conic-e", "conic-f"].map(id => $(`#${id}`).value));
+    const details = [
+      result.center ? `center (${displayNumber(result.center.x)}, ${displayNumber(result.center.y)})` : null,
+      result.radii ? `radii ${result.radii.map(displayNumber).join(" × ")}` : null,
+      result.angleDegrees !== null ? `rotation ${displayNumber(result.angleDegrees)}°` : null
+    ].filter(Boolean).join(" · ");
+    setToolOutput("#conic-output", `Discriminant ${displayNumber(result.discriminant)}`, `${result.type}${details ? ` · ${details}` : ""}`);
+  } catch (error) { setToolError("#conic-output", error.message); }
+});
 $("#solve-polynomial").addEventListener("click", () => {
   try {
     const coefficients = $("#polynomial-coefficients").value.split(/[,\s]+/).filter(Boolean).map(Number);
@@ -331,10 +348,22 @@ $("#estimate-limit").addEventListener("click", () => {
 });
 $("#solve-system").addEventListener("click", () => {
   try {
-    const solution = solveLinearSystem2x2(...["sys-a", "sys-b", "sys-c", "sys-d", "sys-e", "sys-f"].map(id => $(`#${id}`).value));
+    const solution = solveLinearSystem2x2(
+      $("#sys-a").value, signedCoefficient($("#sys-b").value, $("#sys-b-sign").value), $("#sys-c").value,
+      $("#sys-d").value, signedCoefficient($("#sys-e").value, $("#sys-e-sign").value), $("#sys-f").value
+    );
     setToolOutput("#system-output", solution.type === "unique" ? "Unique solution" : "No unique solution",
       solution.type === "unique" ? `x = ${displayNumber(solution.x)}, y = ${displayNumber(solution.y)}` : "The equations are dependent or inconsistent.");
   } catch (error) { setToolError("#system-output", error.message); }
+});
+$("#solve-linear-system").addEventListener("click", () => {
+  try {
+    const matrix = parseMatrix($("#system-matrix").value);
+    const constants = $("#system-constants").value.split(/[,\s]+/).filter(Boolean).map(Number);
+    const result = solveLinearSystem(matrix, constants);
+    setToolOutput("#linear-system-output", result.type === "unique" ? "Solution" : "No unique solution",
+      result.type === "unique" ? result.solution.map((value, i) => `${String.fromCharCode(120 + i)} = ${displayNumber(value)}`).join(", ") : "System is singular or has no unique solution.");
+  } catch (error) { setToolError("#linear-system-output", error.message); }
 });
 function matrixResultText(value) {
   return Array.isArray(value) ? value.map(row => `[ ${row.map(displayNumber).join(", ")} ]`).join("   ") : displayNumber(value);
@@ -375,8 +404,23 @@ $("#calculate-statistics").addEventListener("click", () => {
     const values = $("#statistics-data").value.split(",").map(value => value.trim()).filter(Boolean).map(Number);
     const summary = calculateStatistics(values);
     const sample = summary.sampleSD === null ? "—" : displayNumber(summary.sampleSD);
-    setToolOutput("#statistics-output", `${summary.count} values · μ / median`, `${displayNumber(summary.mean)} / ${displayNumber(summary.median)} · σ ${displayNumber(summary.populationSD)} · s ${sample}`);
+    setToolOutput("#statistics-output", `${summary.count} values · Σx / Σx²`, `${displayNumber(summary.sum)} / ${displayNumber(summary.sumSquares)} · μ ${displayNumber(summary.mean)} · med ${displayNumber(summary.median)} · Q1 ${summary.lowerQuartile === null ? "—" : displayNumber(summary.lowerQuartile)} · Q3 ${summary.upperQuartile === null ? "—" : displayNumber(summary.upperQuartile)} · σ ${displayNumber(summary.populationSD)} · s ${sample}`);
   } catch (error) { setToolError("#statistics-output", error.message); }
+});
+$("#calculate-regression").addEventListener("click", () => {
+  try {
+    const parse = selector => $(selector).value.split(/[,\s]+/).filter(Boolean).map(Number);
+    const result = calculateRegression(parse("#regression-x"), parse("#regression-y"), $("#regression-model").value);
+    const equation = result.model === "linear" ? `${displayNumber(result.slope)}x + ${displayNumber(result.intercept)}`
+      : ["quadratic", "cubic", "quartic"].includes(result.model)
+        ? result.polynomial.map((coefficient, index) => `${displayNumber(coefficient)}${index < result.degree ? `x${result.degree - index > 1 ? `^${result.degree - index}` : ""}` : ""}`).join(" + ")
+        : result.model === "sinusoidal" ? `${displayNumber(result.amplitude)} sin(${displayNumber(result.frequency)}x + ${displayNumber(result.phase)}) + ${displayNumber(result.offset)}`
+          : result.model === "logistic" ? `${displayNumber(result.offset)} + ${displayNumber(result.amplitude)} / (1 + e^(-${displayNumber(result.rate)}(x − ${displayNumber(result.midpoint)})))`
+        : result.model === "logarithmic" ? `${displayNumber(result.scale)} ln(x) + ${displayNumber(result.intercept)}`
+          : result.model === "exponential" ? `${displayNumber(result.scale)} e^(${displayNumber(result.rate)}x)`
+            : `${displayNumber(result.scale)} x^${displayNumber(result.exponent)}`;
+    setToolOutput("#regression-output", `y = ${equation} · R²`, result.rSquared === null ? "undefined" : displayNumber(result.rSquared));
+  } catch (error) { setToolError("#regression-output", error.message); }
 });
 $("#calculate-sum").addEventListener("click", () => {
   try {
@@ -395,9 +439,227 @@ $("#calculate-sequence").addEventListener("click", () => {
     setToolOutput("#sequence-output", "nth term · sum", `${displayNumber(sequence.nthTerm)} · ${displayNumber(sequence.sum)}`);
   } catch (error) { setToolError("#sequence-output", error.message); }
 });
+$("#calculate-table").addEventListener("click", () => {
+  try {
+    const rows = makeFunctionTable($("#table-expression").value, $("#table-start").value, $("#table-end").value, $("#table-step").value, options());
+    const format = value => value.map(item => displayNumber(item)).join(", ");
+    $("#table-output").textContent = `x: ${format(rows.map(row => row.x))}\nf(x): ${format(rows.map(row => row.y))}`;
+  } catch (error) { $("#table-output").textContent = error.message; }
+});
+$("#calculate-recurrence").addEventListener("click", () => {
+  try {
+    const values = generateRecurrence($("#recurrence-expression").value, $("#recurrence-first").value, $("#recurrence-count").value, options());
+    $("#recurrence-output").textContent = values.map(displayNumber).join(", ");
+  } catch (error) { $("#recurrence-output").textContent = error.message; }
+});
+function updateBaseInput() {
+  const radix = Number($("#base-radix").value);
+  $("#base-a").value = radix === 16 ? "2A" : radix === 8 ? "52" : radix === 2 ? "101010" : "42";
+  $("#base-b").value = radix === 16 ? "A" : radix === 8 ? "12" : radix === 2 ? "1010" : "10";
+}
+function updateBaseOperation() {
+  $(".base-b-field").hidden = $("#base-operation").value === "convert";
+}
+$("#base-radix").addEventListener("change", updateBaseInput);
+$("#base-operation").addEventListener("change", updateBaseOperation);
+$("#calculate-base").addEventListener("click", () => {
+  try {
+    const radix = Number($("#base-radix").value);
+    if ($("#base-operation").value === "convert") {
+      const result = convertBaseInteger($("#base-a").value, radix);
+      setToolOutput("#base-output", "Binary · Octal · Decimal · Hex", `${result.binary} · ${result.octal} · ${result.decimal} · ${result.hexadecimal}`);
+    } else {
+      const result = calculateBaseInteger($("#base-a").value, $("#base-b").value, $("#base-operation").value, radix);
+      setToolOutput("#base-output", `Base-${radix} result`, result.representation);
+    }
+  } catch (error) { setToolError("#base-output", error.message); }
+});
+$("#calculate-vector").addEventListener("click", () => {
+  try {
+    const a = ["vector-ax", "vector-ay", "vector-az"].map(id => $(`#${id}`).value);
+    const b = ["vector-bx", "vector-by", "vector-bz"].map(id => $(`#${id}`).value);
+    const result = calculateVector(a, b, $("#vector-operation").value);
+    setToolOutput("#vector-output", "Result", Array.isArray(result) ? `[ ${result.map(displayNumber).join(", ")} ]` : displayNumber(result));
+  } catch (error) { setToolError("#vector-output", error.message); }
+});
+$("#calculate-finance").addEventListener("click", () => {
+  try {
+    const mode = $("#finance-mode").value;
+    if (mode === "amortization") {
+      const result = calculateAmortization({
+        principal: $("#finance-principal").value,
+        annualRate: $("#finance-rate").value,
+        years: $("#finance-years").value,
+        periodsPerYear: $("#finance-periods").value
+      });
+      setToolOutput("#finance-output", "Payment / total interest", `${displayNumber(result.payment)} per period · ${displayNumber(result.totalInterest)} interest`);
+      return;
+    }
+    const value = calculateFinancial({
+      mode,
+      principal: $("#finance-principal").value,
+      annualRate: $("#finance-rate").value,
+      years: $("#finance-years").value,
+      periodsPerYear: $("#finance-periods").value,
+      payment: $("#finance-payment").value
+    });
+    setToolOutput("#finance-output", mode === "simple" ? "Maturity value" : "Calculated value", displayNumber(value));
+  } catch (error) { setToolError("#finance-output", error.message); }
+});
+$("#calculate-cashflow").addEventListener("click", () => {
+  try {
+    const flows = $("#cashflow-values").value;
+    if ($("#cashflow-mode").value === "irr") {
+      const rates = cashFlowIrr(flows);
+      setToolOutput("#cashflow-output", "IRR", rates.length ? rates.map(rate => `${displayNumber(rate)}%`).join(" · ") : "No sign-changing rate found in the supported range.");
+    } else {
+      setToolOutput("#cashflow-output", "Net present value", displayNumber(cashFlowNpv(flows, $("#cashflow-rate").value)));
+    }
+  } catch (error) { setToolError("#cashflow-output", error.message); }
+});
+$("#convert-interest-rate").addEventListener("click", () => {
+  try {
+    const result = convertInterestRate($("#rate-conversion-value").value, $("#rate-conversion-periods").value, $("#rate-conversion-direction").value);
+    setToolOutput("#rate-conversion-output", $("#rate-conversion-direction").value === "nominalToEffective" ? "Effective annual rate" : "Nominal annual rate", `${displayNumber(result)}%`);
+  } catch (error) { setToolError("#rate-conversion-output", error.message); }
+});
+$("#calculate-margin").addEventListener("click", () => {
+  try {
+    const result = calculateCostMargin({
+      cost: $("#margin-cost").value,
+      sellingPrice: $("#margin-price").value,
+      marginPercent: $("#margin-percent").value,
+      solveFor: $("#margin-solve-for").value
+    });
+    setToolOutput("#margin-output", "Cost · Price · Margin", `${displayNumber(result.cost)} · ${displayNumber(result.sellingPrice)} · ${displayNumber(result.marginPercent)}%`);
+  } catch (error) { setToolError("#margin-output", error.message); }
+});
+$("#calculate-date-days").addEventListener("click", () => {
+  try {
+    setToolOutput("#date-days-output", "Elapsed days", String(daysBetweenDates($("#date-start").value, $("#date-end").value)));
+  } catch (error) { setToolError("#date-days-output", error.message); }
+});
+$("#calculate-depreciation").addEventListener("click", () => {
+  try {
+    const result = calculateDepreciation({
+      cost: $("#depreciation-cost").value,
+      salvage: $("#depreciation-salvage").value,
+      usefulLife: $("#depreciation-life").value,
+      year: $("#depreciation-year").value,
+      method: $("#depreciation-method").value,
+      factor: $("#depreciation-factor").value
+    });
+    setToolOutput("#depreciation-output", `Year ${$("#depreciation-year").value} charge · remaining`, `${displayNumber(result.depreciation)} · ${displayNumber(result.remainingValue)}`);
+  } catch (error) { setToolError("#depreciation-output", error.message); }
+});
+function updateUnitOptions() {
+  const units = listUnits($("#unit-category").value);
+  for (const selector of ["#unit-from", "#unit-to"]) {
+    const select = $(selector);
+    const previous = select.value;
+    select.replaceChildren(...units.map(unit => {
+      const option = document.createElement("option");
+      option.value = unit;
+      option.textContent = unit;
+      return option;
+    }));
+    if (units.includes(previous)) select.value = previous;
+  }
+}
+$("#unit-category").addEventListener("change", updateUnitOptions);
+$("#convert-unit").addEventListener("click", () => {
+  try {
+    const from = $("#unit-from").value, to = $("#unit-to").value;
+    const result = convertUnit($("#unit-value").value, $("#unit-category").value, from, to);
+    setToolOutput("#unit-output", "Converted value", `${displayNumber(result)} ${to}`);
+  } catch (error) { setToolError("#unit-output", error.message); }
+});
+$("#calculate-binomial").addEventListener("click", () => {
+  try {
+    const probability = binomialProbability($("#binomial-n").value, $("#binomial-p").value, $("#binomial-x").value, $("#binomial-cumulative").value === "true");
+    setToolOutput("#binomial-output", "Probability", displayNumber(probability));
+  } catch (error) { setToolError("#binomial-output", error.message); }
+});
+$("#calculate-normal").addEventListener("click", () => {
+  try {
+    const cumulative = $("#normal-cumulative").value === "true";
+    const value = normalProbability($("#normal-x").value, $("#normal-mean").value, $("#normal-sigma").value, cumulative);
+    setToolOutput("#normal-output", cumulative ? "Cumulative probability" : "Density", displayNumber(value));
+  } catch (error) { setToolError("#normal-output", error.message); }
+});
+$("#calculate-poisson").addEventListener("click", () => {
+  try {
+    const cumulative = $("#poisson-cumulative").value === "true";
+    const value = poissonProbability($("#poisson-rate").value, $("#poisson-x").value, cumulative);
+    setToolOutput("#poisson-output", "Probability", displayNumber(value));
+  } catch (error) { setToolError("#poisson-output", error.message); }
+});
+const spreadsheetColumns = ["A", "B", "C", "D", "E", "F"];
+const spreadsheetRows = 6;
+const spreadsheetInputs = [];
+const spreadsheetOutputs = [];
+function buildSpreadsheetGrid(selector, editable) {
+  const grid = $(selector);
+  const appendHeader = text => {
+    const header = document.createElement("span");
+    header.textContent = text;
+    grid.append(header);
+  };
+  appendHeader("");
+  spreadsheetColumns.forEach(appendHeader);
+  for (let row = 0; row < spreadsheetRows; row += 1) {
+    appendHeader(String(row + 1));
+    for (const column of spreadsheetColumns) {
+      const cell = `${column}${row + 1}`;
+      if (editable) {
+        const cellInput = document.createElement("input");
+        cellInput.dataset.cell = cell;
+        cellInput.setAttribute("aria-label", `Spreadsheet cell ${cell}`);
+        if (cell === "A1") cellInput.value = "1";
+        if (cell === "A2") cellInput.value = "2";
+        if (cell === "A3") cellInput.value = "=SUM(A1:A2)";
+        spreadsheetInputs.push(cellInput);
+        grid.append(cellInput);
+      } else {
+        const output = document.createElement("span");
+        output.dataset.cell = cell;
+        output.textContent = "0";
+        spreadsheetOutputs.push(output);
+        grid.append(output);
+      }
+    }
+  }
+}
+$("#calculate-spreadsheet").addEventListener("click", () => {
+  try {
+    const values = Array.from({ length: spreadsheetRows }, (_, row) =>
+      spreadsheetColumns.map(column => spreadsheetInputs.find(cell => cell.dataset.cell === `${column}${row + 1}`).value));
+    const results = evaluateSpreadsheet(values);
+    for (const output of spreadsheetOutputs) {
+      const match = output.dataset.cell.match(/^([A-F])(\d+)$/);
+      output.textContent = displayNumber(results[Number(match[2]) - 1][match[1].charCodeAt(0) - 65]);
+    }
+    $("#spreadsheet-error").textContent = "";
+  } catch (error) {
+    $("#spreadsheet-error").textContent = error.message;
+  }
+});
+buildSpreadsheetGrid("#spreadsheet-input-grid", true);
+buildSpreadsheetGrid("#spreadsheet-result-grid", false);
+$("#run-basic-program").addEventListener("click", () => {
+  try {
+    const result = runBasicProgram($("#basic-program").value);
+    setToolOutput("#basic-program-output", "Output · variables",
+      `${result.output.join(" | ") || "No output"} · ${Object.entries(result.variables).map(([name, value]) => `${name}=${displayNumber(value)}`).join(", ") || "no variables"}`);
+  } catch (error) {
+    setToolError("#basic-program-output", error.message);
+  }
+});
 updateMatrixControls();
 updateComplexControls();
 updateSequenceParameter();
+updateBaseOperation();
+updateUnitOptions();
 function setToolOutput(selector, label, value) {
   const output = $(selector);
   output.innerHTML = "";
@@ -411,9 +673,13 @@ const palette = ["#a994ff", "#64d3b1", "#f0b86f", "#75adff", "#f28caa"];
 let graphFunctions = [{ id: 1, expression: "x^3 - 3x", color: palette[0], visible: true }];
 let nextFunctionId = 2;
 let graphBounds = { xMin: -10, xMax: 10, yMin: -10, yMax: 10 };
+let graphParameter = 1;
 let dragging = null;
 const canvas = $("#graph-canvas");
 const context = canvas.getContext("2d");
+function graphOptions() {
+  return options({ variables: { ...variables, k: graphParameter, ans: answer } });
+}
 function renderFunctionRows() {
   const list = $("#function-list");
   list.replaceChildren(...graphFunctions.map((fn, index) => {
@@ -480,11 +746,11 @@ function drawGraph() {
     let tree;
     try { tree = parseExpression(fn.expression); } catch { return; }
     const derivative = $("#show-derivative").checked;
-    drawCurve(x => evaluateExpression(fn.expression, { ...variables, x, ans: answer }, options()), fn.color, false);
+    drawCurve(x => evaluateExpression(fn.expression, { ...variables, k: graphParameter, x, ans: answer }, graphOptions()), fn.color, false);
     if (derivative) {
       try {
-        const derivativeText = formatExpression(differentiateExpression(fn.expression, "x", options()));
-        drawCurve(x => evaluateExpression(derivativeText, { ...variables, x, ans: answer }, options()), index % 2 === 0 ? "#65d1ae" : "#5fb9a9", true);
+        const derivativeText = formatExpression(differentiateExpression(fn.expression, "x", graphOptions()));
+        drawCurve(x => evaluateExpression(derivativeText, { ...variables, k: graphParameter, x, ans: answer }, graphOptions()), index % 2 === 0 ? "#65d1ae" : "#5fb9a9", true);
       } catch { /* An unsupported derivative does not prevent plotting the original function. */ }
     }
   });
@@ -533,6 +799,11 @@ $("#add-function").addEventListener("click", () => {
   renderFunctionRows();
 });
 $("#plot-functions").addEventListener("click", plotFunctions);
+$("#graph-parameter").addEventListener("input", () => {
+  graphParameter = Number($("#graph-parameter").value);
+  $("#graph-parameter-value").textContent = `k = ${displayNumber(graphParameter)}`;
+  renderGraph();
+});
 ["x-min", "x-max", "y-min", "y-max"].forEach(id => $(`#${id}`).addEventListener("change", () => { try { graphBounds = readBounds(); drawGraph(); } catch (error) { $("#graph-status").textContent = error.message; } }));
 $("#show-derivative").addEventListener("change", () => drawGraph());
 $("#graph-zoom-in").addEventListener("click", () => zoomGraph(.75));
@@ -565,7 +836,7 @@ canvas.addEventListener("pointermove", event => {
   }
   const tooltip = $("#graph-tooltip");
   const nearest = graphFunctions.map((fn, index) => {
-    try { return { index, y: evaluateExpression(fn.expression, { ...variables, x, ans: answer }, options()) }; } catch { return null; }
+    try { return { index, y: evaluateExpression(fn.expression, { ...variables, k: graphParameter, x, ans: answer }, graphOptions()) }; } catch { return null; }
   }).filter(item => item && Number.isFinite(item.y));
   tooltip.style.display = nearest.length ? "block" : "none";
   tooltip.style.left = `${Math.min(event.clientX - rect.left + 12, rect.width - 130)}px`;
@@ -577,7 +848,7 @@ canvas.addEventListener("pointercancel", () => { dragging = null; });
 $("#find-stationary").addEventListener("click", () => {
   try {
     graphBounds = readBounds();
-    const points = graphFunctions.flatMap((fn, index) => findStationaryPoints(fn.expression, graphBounds.xMin, graphBounds.xMax, options()).map(point => ({ ...point, index })));
+    const points = graphFunctions.flatMap((fn, index) => findStationaryPoints(fn.expression, graphBounds.xMin, graphBounds.xMax, graphOptions()).map(point => ({ ...point, index })));
     if (!points.length) { $("#graph-findings").textContent = "No stationary points found in the visible x-range."; return; }
     $("#graph-findings").replaceChildren(...points.map(point => {
       const line = document.createElement("span"); line.className = "finding";
@@ -599,9 +870,9 @@ $("#find-intercepts").addEventListener("click", () => {
   try {
     graphBounds = readBounds();
     const findings = graphFunctions.map((fn, index) => {
-      const roots = findRoots(fn.expression, graphBounds.xMin, graphBounds.xMax, options());
+      const roots = findRoots(fn.expression, graphBounds.xMin, graphBounds.xMax, graphOptions());
       let yIntercept = "undefined";
-      try { yIntercept = displayNumber(evaluateExpression(fn.expression, { ...variables, x: 0, ans: answer }, options())); } catch { /* zero may be outside the domain */ }
+      try { yIntercept = displayNumber(evaluateExpression(fn.expression, { ...variables, k: graphParameter, x: 0, ans: answer }, graphOptions())); } catch { /* zero may be outside the domain */ }
       return `f${index + 1}: x-intercepts ${roots.length ? roots.map(root => displayNumber(root)).join(", ") : "none found"} · y-intercept ${yIntercept}`;
     });
     $("#graph-findings").textContent = findings.join("   |   ");

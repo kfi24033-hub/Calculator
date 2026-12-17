@@ -1,7 +1,8 @@
 const FUNCTIONS = new Set([
   "sin", "cos", "tan", "asin", "acos", "atan", "sinh", "cosh", "tanh",
   "asinh", "acosh", "atanh", "sqrt", "cbrt", "abs", "exp", "ln", "log",
-  "root", "ncr", "npr", "floor", "ceil", "round", "sign"
+  "root", "ncr", "npr", "floor", "ceil", "round", "sign", "trunc", "frac",
+  "mod", "gcd", "lcm", "rand", "randint", "dms", "min", "max"
 ]);
 
 export class MathExpressionError extends Error {
@@ -33,8 +34,8 @@ function tokenize(source) {
       index += identifier[0].length;
       continue;
     }
-    if ("+-*/^!%(),".includes(text[index])) {
-      tokens.push({ type: text[index] === "(" || text[index] === ")" || text[index] === "," || text[index] === "!" || text[index] === "%" ? text[index] : "operator", value: text[index] });
+    if ("+-*/^!%(),°".includes(text[index])) {
+      tokens.push({ type: text[index] === "(" || text[index] === ")" || text[index] === "," || text[index] === "!" || text[index] === "%" || text[index] === "°" ? text[index] : "operator", value: text[index] });
       index += 1;
       continue;
     }
@@ -60,7 +61,7 @@ class Parser {
     let left = this.prefix();
     while (this.peek()) {
       const token = this.peek();
-      if (token.type === "!" || token.type === "%") {
+      if (token.type === "!" || token.type === "%" || token.type === "°") {
         if (40 < minimum) break;
         this.take();
         left = { type: "postfix", op: token.type, value: left };
@@ -139,6 +140,12 @@ function factorial(value) {
   for (let i = 2; i <= value; i += 1) result *= i;
   return result;
 }
+function gcd(a, b) {
+  integer(Math.abs(a), "gcd arguments");
+  integer(Math.abs(b), "gcd arguments");
+  while (b !== 0) [a, b] = [b, a % b];
+  return Math.abs(a);
+}
 
 function evaluateCall(name, args, options) {
   const one = () => {
@@ -189,6 +196,40 @@ function evaluateCall(name, args, options) {
     case "ceil": value = Math.ceil(one()); break;
     case "round": value = Math.round(one()); break;
     case "sign": value = Math.sign(one()); break;
+    case "trunc": value = Math.trunc(one()); break;
+    case "frac": value = one() - Math.trunc(args[0]); break;
+    case "mod":
+      if (args.length !== 2) throw new MathExpressionError("mod expects two arguments.");
+      if (args[1] === 0) throw new MathExpressionError("Cannot divide by zero.");
+      value = args[0] % args[1];
+      break;
+    case "gcd":
+    case "lcm":
+      if (args.length !== 2 || !args.every(Number.isInteger)) throw new MathExpressionError(`${name} expects two integers.`);
+      value = name === "gcd" ? gcd(args[0], args[1]) : args[0] === 0 || args[1] === 0 ? 0 : Math.abs((args[0] / gcd(args[0], args[1])) * args[1]);
+      break;
+    case "rand":
+      if (args.length !== 0) throw new MathExpressionError("rand expects no arguments.");
+      value = Math.random();
+      break;
+    case "randint":
+      if (args.length !== 2 || !args.every(Number.isSafeInteger) || args[1] < args[0]) {
+        throw new MathExpressionError("randint expects ordered integer lower and upper bounds.");
+      }
+      if (args[1] - args[0] > 2 ** 32) throw new MathExpressionError("randint range is too large.");
+      value = args[0] + Math.floor(Math.random() * (args[1] - args[0] + 1));
+      break;
+    case "dms":
+      if (args.length !== 3 || !args.every(Number.isFinite) || Math.abs(args[1]) >= 60 || Math.abs(args[2]) >= 60) {
+        throw new MathExpressionError("dms expects degrees, minutes, and seconds; minutes and seconds must be less than 60.");
+      }
+      value = Math.sign(args[0] || 1) * (Math.abs(args[0]) + Math.abs(args[1]) / 60 + Math.abs(args[2]) / 3600);
+      break;
+    case "min":
+    case "max":
+      if (args.length < 1) throw new MathExpressionError(`${name} expects at least one argument.`);
+      value = Math[name](...args);
+      break;
     default: throw new MathExpressionError(`Unknown function “${name}”.`);
   }
   return finite(value);
@@ -205,7 +246,9 @@ function evaluateNode(node, scope, options) {
     case "unary": return node.op === "-" ? -evaluateNode(node.value, scope, options) : evaluateNode(node.value, scope, options);
     case "postfix": {
       const value = evaluateNode(node.value, scope, options);
-      return node.op === "!" ? factorial(value) : value / 100;
+      if (node.op === "!") return factorial(value);
+      if (node.op === "%") return value / 100;
+      return options.angleMode === "DEG" ? value : value * Math.PI / 180;
     }
     case "binary": {
       const left = evaluateNode(node.left, scope, options);
@@ -272,7 +315,9 @@ function differentiateNode(node, variableName, angleMode) {
     case "number": return num(0);
     case "variable": return num(node.name === variableName ? 1 : 0);
     case "unary": return unary(node.op, differentiateNode(node.value, variableName, angleMode));
-    case "postfix": throw new MathExpressionError("Cannot symbolically differentiate factorials or percentages.");
+    case "postfix":
+      if (node.op === "!") throw new MathExpressionError("Cannot symbolically differentiate factorials.");
+      return binary("*", num(node.op === "%" ? 0.01 : angleMode === "DEG" ? 1 : Math.PI / 180), differentiateNode(node.value, variableName, angleMode));
     case "binary": {
       const { left, right, op } = node;
       const dl = differentiateNode(left, variableName, angleMode);
@@ -541,7 +586,25 @@ export function calculateStatistics(values) {
   const sampleVariance = sorted.length > 1
     ? sorted.reduce((sum, value) => sum + (value - mean) ** 2, 0) / (sorted.length - 1)
     : null;
-  return { count: sorted.length, mean, median, min: sorted[0], max: sorted.at(-1), populationSD: Math.sqrt(variance), sampleSD: sampleVariance === null ? null : Math.sqrt(sampleVariance) };
+  const lowerHalf = sorted.slice(0, Math.floor(sorted.length / 2));
+  const upperHalf = sorted.slice(Math.ceil(sorted.length / 2));
+  const middle = values => values.length % 2 ? values[(values.length - 1) / 2]
+    : values.length ? (values[values.length / 2 - 1] + values[values.length / 2]) / 2 : null;
+  return {
+    count: sorted.length,
+    sum: sorted.reduce((total, value) => total + value, 0),
+    sumSquares: sorted.reduce((total, value) => total + value * value, 0),
+    mean,
+    median,
+    lowerQuartile: middle(lowerHalf),
+    upperQuartile: middle(upperHalf),
+    min: sorted[0],
+    max: sorted.at(-1),
+    populationVariance: variance,
+    sampleVariance,
+    populationSD: Math.sqrt(variance),
+    sampleSD: sampleVariance === null ? null : Math.sqrt(sampleVariance)
+  };
 }
 
 export function sumExpression(source, lower, upper, options = {}) {
@@ -573,4 +636,35 @@ export function calculateSequence(type, firstTerm, parameter, termCount) {
     throw new MathExpressionError("Choose an arithmetic or geometric sequence.");
   }
   return { nthTerm: finite(nthTerm), sum: finite(sum) };
+}
+
+export function makeFunctionTable(source, start, end, step, options = {}) {
+  const first = Number(start), last = Number(end), increment = Number(step);
+  if (![first, last, increment].every(Number.isFinite) || increment === 0 || (last - first) * increment < 0) {
+    throw new MathExpressionError("Use finite table bounds and a non-zero step directed toward the end value.");
+  }
+  const count = Math.floor((last - first) / increment + 1e-12) + 1;
+  if (count < 1 || count > 300) throw new MathExpressionError("Function tables are limited to 300 rows.");
+  return Array.from({ length: count }, (_, index) => {
+    const x = first + index * increment;
+    return { x, y: evaluateExpression(source, { ...options.variables, [options.variableName ?? "x"]: x }, options) };
+  });
+}
+
+export function generateRecurrence(source, firstTerm, count, options = {}) {
+  const initial = Number(firstTerm), terms = Number(count);
+  if (!Number.isFinite(initial) || !Number.isInteger(terms) || terms < 1 || terms > 1000) {
+    throw new MathExpressionError("Enter a finite first term and a whole number of terms from 1 to 1,000.");
+  }
+  const values = [initial];
+  for (let n = 1; n < terms; n += 1) {
+    const next = evaluateExpression(source, {
+      ...options.variables,
+      n,
+      a: values[n - 1],
+      previous: values[n - 1]
+    }, options);
+    values.push(finite(next));
+  }
+  return values;
 }
